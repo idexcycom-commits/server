@@ -4,45 +4,55 @@ import { handleAuth } from "./routes/auth.js";
 import { handleOrders } from "./routes/orders.js";
 import { handleProducts } from "./routes/products.js";
 import { handleUsers } from "./routes/users.js";
+import { handlePayments } from "./routes/payments.js";
+import { authenticateRequest } from "./lib/auth.js";
 
 const corsHeaders = {
-    "Access-Control-Allow-Origin": "https://idexcy.com",
-    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Origin": "https://idexcy.com",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Vary": "Origin",
 };
 
 export default {
-    async fetch(request, env) {
+  async fetch(request, env) {
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
+    const url = new URL(request.url);
+    const isAdminRoute = url.pathname.startsWith("/api/admin/");
+    const isProtectedRoute = isAdminRoute ||
+      url.pathname === "/api/orders" ||
+      url.pathname.startsWith("/api/orders/") ||
+      url.pathname === "/api/user/orders" ||
+      /^\\/api\\/users\\/[^/]+$/.test(url.pathname) ||
+      url.pathname.startsWith("/api/razorpay/");
 
-        if (request.method === "OPTIONS") {
-            return new Response(null, {
-                status: 204,
-                headers: corsHeaders,
-            });
-        }
+    let authUser = null;
+    if (isProtectedRoute) {
+      try {
+        authUser = await authenticateRequest(request, env);
+      } catch (error) {
+        console.error("Authentication configuration error:", error);
+        return Response.json({ success: false, message: "Authentication service is not configured." }, { status: 503, headers: corsHeaders });
+      }
+      if (!authUser) return Response.json({ success: false, message: "Authentication required." }, { status: 401, headers: corsHeaders });
+      if (isAdminRoute || /^\\/api\\/users\\/[^/]+$/.test(url.pathname)) {
+        if (Number(authUser.is_admin) !== 1) return Response.json({ success: false, message: "Administrator access required." }, { status: 403, headers: corsHeaders });
+      }
+    }
 
-        const url = new URL(request.url);
-
-        const handlers = [
-            handlePublicBlogs,
-            handleAdminBlogs,
-            handleAuth,
-            handleOrders,
-            handleProducts,
-            handleUsers,
-        ];
-
-        for (const handler of handlers) {
-            const response = await handler(
-                request,
-                env,
-                url,
-                corsHeaders
-            );
-
-            if (response) return response;
-        }
-
-        // Only APIs that have NOT yet been extracted remain here.
-    },
+    const handlers = [
+      handlePayments,
+      handlePublicBlogs,
+      handleAdminBlogs,
+      handleAuth,
+      (req, bindings, parsedUrl, headers) => handleOrders(req, bindings, parsedUrl, headers, authUser),
+      handleProducts,
+      handleUsers,
+    ];
+    for (const handler of handlers) {
+      const response = await handler(request, env, url, corsHeaders);
+      if (response) return response;
+    }
+    return Response.json({ success: false, message: "Not found." }, { status: 404, headers: corsHeaders });
+  },
 };
