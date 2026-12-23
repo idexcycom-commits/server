@@ -40,7 +40,7 @@ export async function handlePayments(request, env, url, corsHeaders) {
     }
     if (url.pathname === "/api/razorpay/verify") {
       const details = await request.json();
-      const payment = await fetchVerifiedRazorpayPayment(env, details);
+      const payment = await fetchVerifiedRazorpayPayment(env, details, undefined, user.id);
       return json({ success: true, valid: payment.status === "captured" }, 200, corsHeaders);
     }
     return json({ success: false, message: "Not found." }, 404, corsHeaders);
