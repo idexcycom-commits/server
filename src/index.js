@@ -35,7 +35,7 @@ export default {
         return Response.json({ success: false, message: "Authentication service is not configured." }, { status: 503, headers: corsHeaders });
       }
       if (!authUser) return Response.json({ success: false, message: "Authentication required." }, { status: 401, headers: corsHeaders });
-      if (isAdminRoute || /^\\/api\\/users\\/[^/]+$/.test(url.pathname)) {
+      if (isAdminRoute || (url.pathname.startsWith("/api/users/") && url.pathname.split("/").length === 4)) {
         if (Number(authUser.is_admin) !== 1) return Response.json({ success: false, message: "Administrator access required." }, { status: 403, headers: corsHeaders });
       }
     }
