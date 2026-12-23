@@ -1,7 +1,7 @@
 import { fetchVerifiedRazorpayPayment } from "../lib/razorpay.js";
 const json = (body, status = 200, corsHeaders = {}) => Response.json(body, { status, headers: corsHeaders });
 
-export async function handleOrders(request, env, url, corsHeaders) {
+export async function handleOrders(request, env, url, corsHeaders, authUser) {
   if (url.pathname === '/api/orders' && request.method === 'POST') {
     try {
       const { razorpay, customer, shipping, items } = await request.json();
