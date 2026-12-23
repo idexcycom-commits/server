@@ -1,6 +1,7 @@
 const json = (body, status = 200, corsHeaders = {}) => Response.json(body, { status, headers: corsHeaders });
 
-function validateProduct({ name, price, stock }) {
+function validateProduct(body = {}) {
+  const { name, price, stock } = body || {};
   const cleanName = typeof name === 'string' ? name.trim() : '';
   const numericPrice = Number(price);
   const numericStock = stock == null || stock === '' ? 0 : Number(stock);
