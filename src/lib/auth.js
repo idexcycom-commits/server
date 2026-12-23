@@ -3,10 +3,10 @@ const encoder = new TextEncoder();
 function encode(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  return btoa(binary).replaceAll("=", "").replaceAll("+", "-").replaceAll("/", "_");
 }
 function decode(value) {
-  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
   const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
@@ -23,17 +23,16 @@ export async function createAuthToken(env, user) {
   return unsigned + "." + encode(new Uint8Array(signature));
 }
 export async function authenticateRequest(request, env) {
-  const match = (request.headers.get("Authorization") || "").match(/^Bearer\\s+([A-Za-z0-9_.-]+)$/i);
-  if (!match) return null;
+  const parts = (request.headers.get("Authorization") || "").trim().split(" ").filter(Boolean);
+  if (parts.length !== 2 || parts[0].toLowerCase() !== "bearer") return null;
   try {
-    const parts = match[1].split(".");
-    if (parts.length !== 3) return null;
-    const valid = await crypto.subtle.verify("HMAC", await getKey(env.AUTH_TOKEN_SECRET), decode(parts[2]), encoder.encode(parts[0] + "." + parts[1]));
+    const tokenParts = parts[1].split(".");
+    if (tokenParts.length !== 3) return null;
+    const valid = await crypto.subtle.verify("HMAC", await getKey(env.AUTH_TOKEN_SECRET), decode(tokenParts[2]), encoder.encode(tokenParts[0] + "." + tokenParts[1]));
     if (!valid) return null;
-    const payload = JSON.parse(new TextDecoder().decode(decode(parts[1])));
+    const payload = JSON.parse(new TextDecoder().decode(decode(tokenParts[1])));
     const now = Math.floor(Date.now() / 1000);
     if (!payload.sub || !Number.isFinite(payload.exp) || payload.exp <= now || payload.iat > now + 60) return null;
-    // Always load role and account state from D1; never trust JWT role claims.
     const user = await env.d1_server.prepare("SELECT id, name, email, is_admin, email_verified FROM users WHERE id = ?").bind(payload.sub).first();
     return user && Number(user.email_verified) === 1 ? user : null;
   } catch (error) {
