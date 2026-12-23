@@ -69,9 +69,12 @@ async function sendResendEmail(env, payload) {
 
 async function verifyEmail(request, env, corsHeaders) {
   const { email, code } = await request.json();
-  if (!email || !code) return json({ success: false, message: "Email and verification code are required." }, 400, corsHeaders);
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  // Accept a pasted OTP with spaces or hyphens, while preserving leading zeroes.
+  const normalizedCode = String(code || "").replace(/\\D/g, "");
+  if (!normalizedEmail || normalizedCode.length !== 6) return json({ success: false, message: "Enter the six-digit verification code sent to your email." }, 400, corsHeaders);
 
-  const verification = await env.d1_server.prepare(`SELECT * FROM email_verifications WHERE email = ? AND code = ?`).bind(String(email).trim().toLowerCase(), code).first();
+  const verification = await env.d1_server.prepare(`SELECT * FROM email_verifications WHERE email = ? AND code = ?`).bind(normalizedEmail, normalizedCode).first();
   if (!verification) return json({ success: false, message: "Invalid verification code." }, 400, corsHeaders);
 
   if (new Date(verification.expires_at) < new Date()) {
