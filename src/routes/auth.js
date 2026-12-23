@@ -88,24 +88,25 @@ async function verifyEmail(request, env, corsHeaders) {
 
 async function register(request, env, corsHeaders) {
   const { name, email, password } = await request.json();
-  if (!name || !email || !password) return json({ success: false, message: "Name, email and password are required." }, 400, corsHeaders);
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  if (!String(name || "").trim() || !normalizedEmail || typeof password !== "string" || password.length < 6 || password.length > 128) return json({ success: false, message: "Name, valid email and password are required." }, 400, corsHeaders);
 
-  const existingUser = await env.d1_server.prepare(`SELECT id FROM users WHERE email = ?`).bind(email).first();
+  const existingUser = await env.d1_server.prepare(`SELECT id FROM users WHERE email = ?`).bind(normalizedEmail).first();
   if (existingUser) return json({ success: false, message: "Email is already registered." }, 409, corsHeaders);
 
   const passwordHash = await hashPassword(password);
-  const insertUser = await env.d1_server.prepare(`INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)`).bind(name, email, passwordHash).run();
+  const insertUser = await env.d1_server.prepare(`INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)`).bind(String(name).trim(), normalizedEmail, passwordHash).run();
   const userId = insertUser.meta.last_row_id;
   const code = Math.floor(100000 + Math.random() * 900000).toString();
   const expires = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
-  await env.d1_server.prepare(`DELETE FROM email_verifications WHERE email = ?`).bind(email).run();
-  await env.d1_server.prepare(`INSERT INTO email_verifications (user_id, email, code, expires_at) VALUES (?, ?, ?, ?)`).bind(userId, email, code, expires).run();
+  await env.d1_server.prepare(`DELETE FROM email_verifications WHERE email = ?`).bind(normalizedEmail).run();
+  await env.d1_server.prepare(`INSERT INTO email_verifications (user_id, email, code, expires_at) VALUES (?, ?, ?, ?)`).bind(userId, normalizedEmail, code, expires).run();
 
   try {
     await sendResendEmail(env, {
       from: "Idexcy <orders@idexcy.com>",
-      to: [email],
+      to: [normalizedEmail],
       subject: "Verify your Email",
       html: `<div style="font-family:Arial,sans-serif"><h2>Welcome to Idexcy</h2><p>Thank you for creating your account.</p><p>Your verification code is:</p><h1 style="letter-spacing:5px;">${code}</h1><p>This code will expire in <strong>10 minutes</strong>.</p><p>If you didn't create this account, you can safely ignore this email.</p></div>`,
     });
