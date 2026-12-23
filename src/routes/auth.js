@@ -71,7 +71,7 @@ async function verifyEmail(request, env, corsHeaders) {
   const { email, code } = await request.json();
   const normalizedEmail = String(email || "").trim().toLowerCase();
   // Accept a pasted OTP with spaces or hyphens, while preserving leading zeroes.
-  const normalizedCode = String(code || "").replace(/\\D/g, "");
+  const normalizedCode = String(code || "").replace(/\D/g, "");
   if (!normalizedEmail || normalizedCode.length !== 6) return json({ success: false, message: "Enter the six-digit verification code sent to your email." }, 400, corsHeaders);
 
   const verification = await env.d1_server.prepare(`SELECT * FROM email_verifications WHERE email = ? AND code = ?`).bind(normalizedEmail, normalizedCode).first();
