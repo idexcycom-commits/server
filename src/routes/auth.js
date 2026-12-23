@@ -1,3 +1,4 @@
+import { createAuthToken } from "../lib/auth.js";
 const json = (body, status = 200, corsHeaders = {}) =>
   Response.json(body, { status, headers: corsHeaders });
 
@@ -80,7 +81,9 @@ async function verifyEmail(request, env, corsHeaders) {
 
   await env.d1_server.prepare(`UPDATE users SET email_verified = 1 WHERE id = ?`).bind(verification.user_id).run();
   await env.d1_server.prepare(`DELETE FROM email_verifications WHERE user_id = ?`).bind(verification.user_id).run();
-  return json({ success: true, message: "Email verified successfully." }, 200, corsHeaders);
+  const user = await env.d1_server.prepare(`SELECT id, name, email, is_admin FROM users WHERE id = ?`).bind(verification.user_id).first();
+  const token = await createAuthToken(env, user);
+  return json({ success: true, message: "Email verified successfully.", user, token }, 200, corsHeaders);
 }
 
 async function register(request, env, corsHeaders) {
@@ -118,13 +121,14 @@ async function login(request, env, corsHeaders) {
   const { email, password } = await request.json();
   if (!email || !password) return json({ success: false, message: "Email and password are required" }, 400, corsHeaders);
 
-  const user = await env.d1_server.prepare(`SELECT id, name, email, is_admin, password_hash FROM users WHERE email = ?`).bind(email).first();
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const user = await env.d1_server.prepare(`SELECT id, name, email, is_admin, email_verified, password_hash FROM users WHERE email = ?`).bind(cleanEmail).first();
   if (!user) return json({ success: false, message: "Invalid email or password" }, 401, corsHeaders);
-
   const passwordValid = await verifyPassword(password, user.password_hash);
   if (!passwordValid) return json({ success: false, message: "Invalid email or password" }, 401, corsHeaders);
-
-  return json({ success: true, user: { id: user.id, name: user.name, email: user.email, is_admin: user.is_admin } }, 200, corsHeaders);
+  if (Number(user.email_verified) !== 1) return json({ success: false, message: "Please verify your email before signing in." }, 403, corsHeaders);
+  const token = await createAuthToken(env, user);
+  return json({ success: true, user: { id: user.id, name: user.name, email: user.email, is_admin: user.is_admin }, token }, 200, corsHeaders);
 }
 
 export async function handleAuth(request, env, url, corsHeaders) {
