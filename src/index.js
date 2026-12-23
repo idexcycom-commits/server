@@ -23,7 +23,7 @@ export default {
       url.pathname === "/api/orders" ||
       url.pathname.startsWith("/api/orders/") ||
       url.pathname === "/api/user/orders" ||
-      /^\\/api\\/users\\/[^/]+$/.test(url.pathname) ||
+      (url.pathname.startsWith("/api/users/") && url.pathname.split("/").length === 4) ||
       url.pathname.startsWith("/api/razorpay/");
 
     let authUser = null;
