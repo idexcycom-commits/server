@@ -7,15 +7,26 @@ import { handleUsers } from "./routes/users.js";
 import { handlePayments } from "./routes/payments.js";
 import { authenticateRequest } from "./lib/auth.js";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "https://idexcy.com",
-  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
-  "Vary": "Origin",
-};
+const allowedOrigins = new Set([
+  "https://idexcy.com",
+  "https://www.idexcy.com",
+  "http://localhost:8080",
+  "http://127.0.0.1:8080",
+]);
+
+function getCorsHeaders(request) {
+  const origin = request.headers.get("Origin") || "";
+  return {
+    "Access-Control-Allow-Origin": allowedOrigins.has(origin) ? origin : "https://idexcy.com",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Vary": "Origin",
+  };
+}
 
 export default {
   async fetch(request, env) {
+    const corsHeaders = getCorsHeaders(request);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
     const url = new URL(request.url);
     const isAdminRoute = url.pathname.startsWith("/api/admin/");
