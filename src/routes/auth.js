@@ -71,7 +71,7 @@ async function verifyEmail(request, env, corsHeaders) {
   const { email, code } = await request.json();
   if (!email || !code) return json({ success: false, message: "Email and verification code are required." }, 400, corsHeaders);
 
-  const verification = await env.d1_server.prepare(`SELECT * FROM email_verifications WHERE email = ? AND code = ?`).bind(email, code).first();
+  const verification = await env.d1_server.prepare(`SELECT * FROM email_verifications WHERE email = ? AND code = ?`).bind(String(email).trim().toLowerCase(), code).first();
   if (!verification) return json({ success: false, message: "Invalid verification code." }, 400, corsHeaders);
 
   if (new Date(verification.expires_at) < new Date()) {
