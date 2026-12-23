@@ -1,3 +1,4 @@
+import { createAuthToken } from "../lib/auth.js";
 const json = (body, status = 200, corsHeaders = {}) =>
   Response.json(body, { status, headers: corsHeaders });
 
@@ -68,9 +69,12 @@ async function sendResendEmail(env, payload) {
 
 async function verifyEmail(request, env, corsHeaders) {
   const { email, code } = await request.json();
-  if (!email || !code) return json({ success: false, message: "Email and verification code are required." }, 400, corsHeaders);
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  // Accept a pasted OTP with spaces or hyphens, while preserving leading zeroes.
+  const normalizedCode = String(code || "").replace(/\D/g, "");
+  if (!normalizedEmail || normalizedCode.length !== 6) return json({ success: false, message: "Enter the six-digit verification code sent to your email." }, 400, corsHeaders);
 
-  const verification = await env.d1_server.prepare(`SELECT * FROM email_verifications WHERE email = ? AND code = ?`).bind(email, code).first();
+  const verification = await env.d1_server.prepare(`SELECT * FROM email_verifications WHERE email = ? AND code = ?`).bind(normalizedEmail, normalizedCode).first();
   if (!verification) return json({ success: false, message: "Invalid verification code." }, 400, corsHeaders);
 
   if (new Date(verification.expires_at) < new Date()) {
@@ -80,35 +84,40 @@ async function verifyEmail(request, env, corsHeaders) {
 
   await env.d1_server.prepare(`UPDATE users SET email_verified = 1 WHERE id = ?`).bind(verification.user_id).run();
   await env.d1_server.prepare(`DELETE FROM email_verifications WHERE user_id = ?`).bind(verification.user_id).run();
-  return json({ success: true, message: "Email verified successfully." }, 200, corsHeaders);
+  const user = await env.d1_server.prepare(`SELECT id, name, email, is_admin FROM users WHERE id = ?`).bind(verification.user_id).first();
+  const token = await createAuthToken(env, user);
+  return json({ success: true, message: "Email verified successfully.", user, token }, 200, corsHeaders);
 }
 
 async function register(request, env, corsHeaders) {
   const { name, email, password } = await request.json();
-  if (!name || !email || !password) return json({ success: false, message: "Name, email and password are required." }, 400, corsHeaders);
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  if (!String(name || "").trim() || !normalizedEmail || typeof password !== "string" || password.length < 6 || password.length > 128) return json({ success: false, message: "Name, valid email and password are required." }, 400, corsHeaders);
 
-  const existingUser = await env.d1_server.prepare(`SELECT id FROM users WHERE email = ?`).bind(email).first();
+  const existingUser = await env.d1_server.prepare(`SELECT id FROM users WHERE email = ?`).bind(normalizedEmail).first();
   if (existingUser) return json({ success: false, message: "Email is already registered." }, 409, corsHeaders);
 
   const passwordHash = await hashPassword(password);
-  const insertUser = await env.d1_server.prepare(`INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)`).bind(name, email, passwordHash).run();
+  const insertUser = await env.d1_server.prepare(`INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)`).bind(String(name).trim(), normalizedEmail, passwordHash).run();
   const userId = insertUser.meta.last_row_id;
-  const code = Math.floor(100000 + Math.random() * 900000).toString();
+  const randomCode = new Uint32Array(1);
+  crypto.getRandomValues(randomCode);
+  const code = String(100000 + (randomCode[0] % 900000));
   const expires = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
-  await env.d1_server.prepare(`DELETE FROM email_verifications WHERE email = ?`).bind(email).run();
-  await env.d1_server.prepare(`INSERT INTO email_verifications (user_id, email, code, expires_at) VALUES (?, ?, ?, ?)`).bind(userId, email, code, expires).run();
+  await env.d1_server.prepare(`DELETE FROM email_verifications WHERE email = ?`).bind(normalizedEmail).run();
+  await env.d1_server.prepare(`INSERT INTO email_verifications (user_id, email, code, expires_at) VALUES (?, ?, ?, ?)`).bind(userId, normalizedEmail, code, expires).run();
 
   try {
     await sendResendEmail(env, {
       from: "Idexcy <orders@idexcy.com>",
-      to: [email],
+      to: [normalizedEmail],
       subject: "Verify your Email",
       html: `<div style="font-family:Arial,sans-serif"><h2>Welcome to Idexcy</h2><p>Thank you for creating your account.</p><p>Your verification code is:</p><h1 style="letter-spacing:5px;">${code}</h1><p>This code will expire in <strong>10 minutes</strong>.</p><p>If you didn't create this account, you can safely ignore this email.</p></div>`,
     });
   } catch (emailError) {
     console.error("Registration verification email failed:", emailError);
-    return json({ success: false, message: "Account was created, but the verification email could not be sent. Please check the email service configuration.", emailError: emailError.message }, 500, corsHeaders);
+    return json({ success: false, message: "Account was created, but the verification email could not be sent. Please contact support to complete verification." }, 503, corsHeaders);
   }
 
   return json({ success: true, message: "Registration successful. Please verify your email.", requiresVerification: true }, 200, corsHeaders);
@@ -118,13 +127,14 @@ async function login(request, env, corsHeaders) {
   const { email, password } = await request.json();
   if (!email || !password) return json({ success: false, message: "Email and password are required" }, 400, corsHeaders);
 
-  const user = await env.d1_server.prepare(`SELECT id, name, email, is_admin, password_hash FROM users WHERE email = ?`).bind(email).first();
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const user = await env.d1_server.prepare(`SELECT id, name, email, is_admin, email_verified, password_hash FROM users WHERE email = ?`).bind(cleanEmail).first();
   if (!user) return json({ success: false, message: "Invalid email or password" }, 401, corsHeaders);
-
   const passwordValid = await verifyPassword(password, user.password_hash);
   if (!passwordValid) return json({ success: false, message: "Invalid email or password" }, 401, corsHeaders);
-
-  return json({ success: true, user: { id: user.id, name: user.name, email: user.email, is_admin: user.is_admin } }, 200, corsHeaders);
+  if (Number(user.email_verified) !== 1) return json({ success: false, message: "Please verify your email before signing in." }, 403, corsHeaders);
+  const token = await createAuthToken(env, user);
+  return json({ success: true, user: { id: user.id, name: user.name, email: user.email, is_admin: user.is_admin }, token }, 200, corsHeaders);
 }
 
 export async function handleAuth(request, env, url, corsHeaders) {
