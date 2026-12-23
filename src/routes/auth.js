@@ -97,7 +97,9 @@ async function register(request, env, corsHeaders) {
   const passwordHash = await hashPassword(password);
   const insertUser = await env.d1_server.prepare(`INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)`).bind(String(name).trim(), normalizedEmail, passwordHash).run();
   const userId = insertUser.meta.last_row_id;
-  const code = Math.floor(100000 + Math.random() * 900000).toString();
+  const randomCode = new Uint32Array(1);
+  crypto.getRandomValues(randomCode);
+  const code = String(100000 + (randomCode[0] % 900000));
   const expires = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
   await env.d1_server.prepare(`DELETE FROM email_verifications WHERE email = ?`).bind(normalizedEmail).run();
@@ -112,7 +114,7 @@ async function register(request, env, corsHeaders) {
     });
   } catch (emailError) {
     console.error("Registration verification email failed:", emailError);
-    return json({ success: false, message: "Account was created, but the verification email could not be sent. Please check the email service configuration.", emailError: emailError.message }, 500, corsHeaders);
+    return json({ success: false, message: "Account was created, but the verification email could not be sent. Please contact support to complete verification." }, 503, corsHeaders);
   }
 
   return json({ success: true, message: "Registration successful. Please verify your email.", requiresVerification: true }, 200, corsHeaders);
