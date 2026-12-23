@@ -13,7 +13,7 @@ export async function handleOrders(request, env, url, corsHeaders) {
         total += product.price * item.quantity;
         itemsHtml += `<tr><td style="padding:8px;border:1px solid #ddd;">${product.name}</td><td style="padding:8px;border:1px solid #ddd;text-align:center;">${item.quantity}</td><td style="padding:8px;border:1px solid #ddd;text-align:right;">₹${product.price}</td></tr>`;
       }
-      const payment = await fetchVerifiedRazorpayPayment(env, razorpay, Math.round(total * 100));
+      const payment = await fetchVerifiedRazorpayPayment(env, razorpay, Math.round(total * 100), authUser.id);
       const duplicatePayment = await env.d1_server.prepare("SELECT id FROM orders WHERE razorpay_payment_id = ?").bind(payment.id).first();
       if (duplicatePayment) return json({ success: false, message: "This payment has already been used." }, 409, corsHeaders);
       const orderResult = await env.d1_server.prepare(`INSERT INTO orders (user_id, razorpay_order_id, razorpay_payment_id, razorpay_signature, amount, customer_name, email, phone, address, city, state, pincode, payment_status, order_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(authUser.id, razorpay.razorpay_order_id, payment.id, razorpay.razorpay_signature, total, customer.name, authUser.email, customer.phone, shipping.address, shipping.city, shipping.state, shipping.pincode, 'Paid', 'Pending').run();
